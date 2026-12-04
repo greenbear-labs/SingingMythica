@@ -13,7 +13,7 @@ namespace Mythica
         public static Font Font;
         public static Sprite Rounded;      // 9-sliced rounded rectangle
         public static Sprite Circle;
-        public static Sprite Coin, Food, Crystal, Star, Egg, Lock, Heart, Bag, Book, Gear, Note, Clock, Leaf, Speaker, Muted;
+        public static Sprite Coin, Food, Crystal, Star, Egg, Lock, Heart, Bag, Book, Gear, Note, Clock, Leaf, Speaker, Muted, Flag, Gift, Music;
 
         // Palette: warm cartoon panels with saturated buttons.
         public static readonly Color Cream = new Color(1f, 0.96f, 0.86f);
@@ -125,6 +125,33 @@ namespace Mythica
                 Color c = Fill(Poly(p, new[] { new Vector2(-0.75f, 0.25f), new Vector2(-0.4f, 0.25f), new Vector2(0.05f, 0.7f), new Vector2(0.05f, -0.7f), new Vector2(-0.4f, -0.25f), new Vector2(-0.75f, -0.25f) }), Color.white);
                 c = Over(c, Fill(Box(Rot(p - new Vector2(0.48f, 0), 0.785f), 0.07f, 0.35f), new Color(1f, 0.4f, 0.4f)));
                 return Over(c, Fill(Box(Rot(p - new Vector2(0.48f, 0), -0.785f), 0.07f, 0.35f), new Color(1f, 0.4f, 0.4f)));
+            });
+            Flag = Icon(p =>
+            {
+                Color c = Fill(Box(p - new Vector2(-0.5f, -0.05f), 0.07f, 0.88f), new Color(0.45f, 0.28f, 0.12f));
+                c = Over(c, Fill(Disc(p - new Vector2(-0.5f, 0.84f), 0.12f), Gold));
+                var flag = new[] { new Vector2(-0.43f, 0.78f), new Vector2(0.15f, 0.88f), new Vector2(0.8f, 0.6f), new Vector2(0.2f, 0.32f), new Vector2(0.75f, 0.02f), new Vector2(-0.43f, 0.08f) };
+                c = Over(c, Fill(Poly(p, flag), new Color(0.92f, 0.3f, 0.28f)));
+                c = Over(c, Fill(StarShape((p - new Vector2(0.05f, 0.45f)) * 4f, 0.9f, 0.4f), Color.white));
+                return Over(c, Fill(Ellipse(p - new Vector2(-0.05f, -0.82f), 0.55f, 0.12f), new Color(0.35f, 0.7f, 0.3f)));
+            });
+            Gift = Icon(p =>
+            {
+                Color c = Fill(RoundBox(p - new Vector2(0, -0.28f), 0.72f, 0.58f, 0.08f), new Color(0.92f, 0.3f, 0.45f));
+                c = Over(c, Fill(RoundBox(p - new Vector2(0, 0.28f), 0.82f, 0.18f, 0.06f), new Color(1f, 0.45f, 0.58f)));
+                c = Over(c, Fill(Box(p - new Vector2(0, -0.2f), 0.13f, 0.66f), Gold));
+                c = Over(c, Fill(Ellipse(Rot(p - new Vector2(-0.28f, 0.6f), -0.5f), 0.3f, 0.17f), Gold));
+                c = Over(c, Fill(Ellipse(Rot(p - new Vector2(0.28f, 0.6f), 0.5f), 0.3f, 0.17f), Gold));
+                return Over(c, Fill(Disc(p - new Vector2(0, 0.52f), 0.12f), new Color(1f, 0.7f, 0.15f)));
+            });
+            Music = Icon(p =>
+            {
+                Color ink = new Color(1f, 1f, 1f);
+                Color c = Fill(Ellipse(Rot(p - new Vector2(-0.45f, -0.55f), 0.4f), 0.25f, 0.18f), ink);
+                c = Over(c, Fill(Ellipse(Rot(p - new Vector2(0.4f, -0.4f), 0.4f), 0.25f, 0.18f), ink));
+                c = Over(c, Fill(Box(p - new Vector2(-0.24f, 0.08f), 0.06f, 0.6f), ink));
+                c = Over(c, Fill(Box(p - new Vector2(0.61f, 0.23f), 0.06f, 0.6f), ink));
+                return Over(c, Fill(Poly(p, new[] { new Vector2(-0.3f, 0.68f), new Vector2(0.67f, 0.85f), new Vector2(0.67f, 0.62f), new Vector2(-0.3f, 0.45f) }), ink));
             });
         }
 
@@ -356,7 +383,7 @@ namespace Mythica
             var b = root.gameObject.AddComponent<Button>();
             b.transition = Selectable.Transition.None;
             b.targetGraphic = root;
-            if (onClick != null) b.onClick.AddListener(() => onClick());
+            if (onClick != null) b.onClick.AddListener(() => { Sfx.PlayVaried(SfxKind.Tap, 0.8f); onClick(); });
             root.gameObject.AddComponent<PressFeel>().Face = fr;
             return b;
         }

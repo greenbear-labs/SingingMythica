@@ -51,6 +51,13 @@ namespace Mythica
             distance = distanceGoal = Screen.height > Screen.width ? MaxDistance : DefaultDistance;
         }
 
+        // A gentle swoop down onto the island when the song starts.
+        public void Intro()
+        {
+            distance = distanceGoal + 9f;
+            target = Home + new Vector3(0, 0, 4f);
+        }
+
         void Apply()
         {
             var dir = Quaternion.Euler(Pitch, 0, 0) * Vector3.back;

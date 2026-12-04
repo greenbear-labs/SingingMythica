@@ -39,8 +39,15 @@ namespace Mythica
         public event Action<StructureKind> StructureTapped;
         public event Action SelectionChanged;
         public event Action StateChanged;                      // anything a menu might show changed
+        public event Action<GoalDef> GoalCompleted;
+        public event Action<Creature> CreatureGrew;
 
-        float saveAt;
+        // How long the player was away before this session, for the welcome-back message.
+        public long AwaySeconds { get; private set; }
+        public bool IsNewGame { get; private set; }
+
+        float saveAt, goalCheckAt;
+        readonly HashSet<string> goalsSeenDone = new HashSet<string>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -56,12 +63,18 @@ namespace Mythica
             Rig = CameraRig.Create();
             Island = Island.Build();
 
-            Save = SaveSystem.Load() ?? NewGame();
+            Save = SaveSystem.Load(Island.Slots.Count);
+            if (Save == null) { Save = NewGame(); IsNewGame = true; }
+            else if (Save.lastSeen > 0) AwaySeconds = Math.Max(0, SaveSystem.Now - Save.lastSeen);
             foreach (var data in Save.creatures)
                 if (MythicaDB.Get(data.species) != null) SpawnCreature(data);
             foreach (var d in Save.decorations)
                 if (MythicaDB.GetDecoration(d.id) != null) SpawnDecoration(d);
-            AudioListener.volume = Save.soundOn ? 1f : 0f;
+            AudioListener.volume = 1f;
+            ApplyAudioSettings();
+            // Goals already finished when the game loads don't need a fresh announcement.
+            foreach (var g in Goals.All) if (Goals.Done(Save, g)) goalsSeenDone.Add(g.Id);
+            SaveNow();
 
             gameObject.AddComponent<GameHUD>();
         }
@@ -73,6 +86,7 @@ namespace Mythica
                 coins = Progression.StartCoins,
                 food = Progression.StartFood,
                 crystals = Progression.StartCrystals,
+                version = 3,
             };
             long now = SaveSystem.Now;
             // Start with a beat and a melody so the island sings from the first second.
@@ -119,6 +133,7 @@ namespace Mythica
             if (Started) return;
             Started = true;
             foreach (var c in Creatures) c.StartSinging();
+            Rig.Intro();
         }
 
         void Update()
@@ -131,7 +146,14 @@ namespace Mythica
                 Save.eggs.Add(new Egg { species = job.species, magic = job.magic, hatchAt = now + s.HatchSeconds });
                 job.active = false;
                 Toast("Breeding done! A " + MythicaDB.VariantName(s, job.magic) + " egg is in the Nursery.");
+                Sfx.Play(SfxKind.Pop);
                 Changed();
+            }
+
+            if (Time.unscaledTime > goalCheckAt)
+            {
+                goalCheckAt = Time.unscaledTime + 0.5f;
+                CheckGoals();
             }
 
             if (Time.unscaledTime > saveAt)
@@ -141,10 +163,78 @@ namespace Mythica
             }
         }
 
+        // Browsers don't always tell a page it's closing, so save whenever the tab loses focus too.
         void OnApplicationPause(bool paused) { if (paused) SaveNow(); }
+        void OnApplicationFocus(bool focused) { if (!focused) SaveNow(); }
         void OnApplicationQuit() { SaveNow(); }
 
-        public void SaveNow() { SaveSystem.Save(Save); }
+        public void SaveNow() { if (Save != null) SaveSystem.Save(Save); }
+
+        // ------------------------------------------------------------ goals and daily gift
+
+        void CheckGoals()
+        {
+            foreach (var g in Goals.Open(Save))
+            {
+                if (goalsSeenDone.Contains(g.Id) || !Goals.Done(Save, g)) continue;
+                goalsSeenDone.Add(g.Id);
+                Sfx.Play(SfxKind.Goal);
+                if (GoalCompleted != null) GoalCompleted(g);
+            }
+        }
+
+        public void ClaimGoal(GoalDef g)
+        {
+            if (Goals.Claimed(Save, g) || !Goals.Done(Save, g)) return;
+            Save.goalsClaimed.Add(g.Id);
+            Gain(Vector3.zero, g.Reward, g.Amount);
+            AddXp(10 + 5 * Save.goalsClaimed.Count);
+            Sfx.Play(SfxKind.Gift);
+            Changed();
+        }
+
+        public bool GiftReady { get { return DailyGift.Ready(Save); } }
+
+        public DailyGift.Reward ClaimGift()
+        {
+            int day = DailyGift.NextDay(Save);
+            var reward = DailyGift.For(day, Save.level);
+            if (!GiftReady) return reward;
+            Save.giftStreak = Save.giftDay == DailyGift.Today - 1 ? Save.giftStreak + 1 : 1;
+            Save.giftDay = DailyGift.Today;
+            Gain(Vector3.zero, reward.What, reward.Amount);
+            Sfx.Play(SfxKind.Gift);
+            Changed();
+            return reward;
+        }
+
+        public void ApplyAudioSettings()
+        {
+            Sfx.Enabled = Save.sfxOn;
+            Creature.MusicOn = Save.musicOn;
+            foreach (var c in Creatures) c.RefreshMute();
+        }
+
+        public void ToggleMusic()
+        {
+            Save.musicOn = !Save.musicOn;
+            ApplyAudioSettings();
+            Changed();
+        }
+
+        public void ToggleSfx()
+        {
+            Save.sfxOn = !Save.sfxOn;
+            ApplyAudioSettings();
+            Sfx.Play(SfxKind.Tap);
+            Changed();
+        }
+
+        public void MarkIntroSeen()
+        {
+            Save.introSeen = true;
+            SaveNow();
+        }
 
         void Changed()
         {
@@ -154,14 +244,21 @@ namespace Mythica
 
         public void Toast(string text) { if (Toasted != null) Toasted(text); }
 
+        // A toast for something the player can't do yet, with a gentle "nope" sound.
+        public void Refuse(string text)
+        {
+            Sfx.Play(SfxKind.Error);
+            Toast(text);
+        }
+
         void Gain(Vector3 world, Currency what, int amount)
         {
             if (amount <= 0) return;
             switch (what)
             {
-                case Currency.Coins: Save.coins += amount; break;
-                case Currency.Food: Save.food += amount; break;
-                case Currency.Crystals: Save.crystals += amount; break;
+                case Currency.Coins: Save.coins += amount; Sfx.PlayVaried(SfxKind.Coin); break;
+                case Currency.Food: Save.food += amount; Sfx.PlayVaried(SfxKind.Food); break;
+                case Currency.Crystals: Save.crystals += amount; Sfx.Play(SfxKind.Crystal); break;
                 case Currency.Xp: AddXp(amount); return;
             }
             if (Gained != null) Gained(world, what, amount);
@@ -172,7 +269,7 @@ namespace Mythica
             long have = what == Currency.Coins ? Save.coins : what == Currency.Food ? Save.food : Save.crystals;
             if (have < amount)
             {
-                Toast(what == Currency.Coins ? "Not enough coins." : what == Currency.Food ? "Not enough food. Bake some at the Bakery!" : "Not enough crystals.");
+                Refuse(what == Currency.Coins ? "Not enough coins." : what == Currency.Food ? "Not enough food. Bake some at the Bakery!" : "Not enough crystals.");
                 return false;
             }
             if (what == Currency.Coins) Save.coins -= amount;
@@ -196,6 +293,7 @@ namespace Mythica
                 Save.level++;
                 Save.crystals += LevelCrystals(Save.level);
                 Save.coins += LevelCoins(Save.level);
+                Sfx.Play(SfxKind.LevelUp);
                 if (LeveledUp != null) LeveledUp(Save.level);
             }
         }
@@ -261,6 +359,7 @@ namespace Mythica
             long elapsed = now - c.Data.lastCollect;
             if (elapsed >= (long)(MythicaDB.CoinCapMinutes * 60f)) c.Data.lastCollect = now;
             else c.Data.lastCollect += (long)Mathf.Ceil(coins / c.CoinsPerMinute * 60f);
+            Save.stats.collects++;
             Gain(c.transform.position + Vector3.up * c.Height, Currency.Coins, coins);
             return coins;
         }
@@ -270,7 +369,7 @@ namespace Mythica
             int total = 0;
             foreach (var c in Creatures) total += Collect(c);
             if (total > 0) Changed();
-            else Toast("Nothing to collect yet. Your creatures are still singing for coins.");
+            else Refuse("Nothing to collect yet. Your creatures are still singing for coins.");
             return total;
         }
 
@@ -289,16 +388,21 @@ namespace Mythica
         // Feeding fills a creature's level bar. A full bar levels it up: it grows and earns more.
         public void Feed(Creature c)
         {
-            if (!CanFeed(c)) { Toast(Name(c) + " is fully grown!"); return; }
+            if (!CanFeed(c)) { Refuse(Name(c) + " is fully grown!"); return; }
             if (!Spend(Currency.Food, FeedCost(c))) return;
             c.Data.feeds++;
+            Save.stats.feeds++;
             c.Hop();
+            Sfx.PlayVaried(SfxKind.Feed);
             Gain(Vector3.zero, Currency.Xp, 2 + c.Level);
             if (c.Data.feeds >= Progression.FeedsPerLevel)
             {
                 c.Data.feeds = 0;
                 c.Data.level++;
                 c.ApplyLevelScale();
+                Sfx.Play(SfxKind.Grow);
+                Fx.Burst(c.transform.position + Vector3.up * c.Height * 0.6f, MythicaDB.MagicColor(c.Magic), 22);
+                if (CreatureGrew != null) CreatureGrew(c);
                 Toast(Name(c) + " grew to level " + c.Level + "!" + (c.Level == Progression.BreedMinLevel ? " It can breed now." : ""));
             }
             Changed();
@@ -312,7 +416,7 @@ namespace Mythica
 
         public void Sell(Creature c)
         {
-            if (Creatures.Count <= 1) { Toast("Keep at least one creature on the island."); return; }
+            if (Creatures.Count <= 1) { Refuse("Keep at least one creature on the island."); return; }
             Collect(c);
             int price = SellPrice(c);
             Gain(c.transform.position + Vector3.up * c.Height, Currency.Coins, price);
@@ -321,6 +425,7 @@ namespace Mythica
             Save.creatures.Remove(c.Data);
             if (Selected == c) Select(null);
             Toast(Name(c) + " returned to the wild.");
+            Fx.Burst(c.transform.position + Vector3.up * 0.6f, MythicaDB.MagicColor(c.Magic), 14, 2.5f);
             Destroy(c.gameObject);
             Changed();
         }
@@ -337,12 +442,6 @@ namespace Mythica
             if (StateChanged != null) StateChanged();
         }
 
-        public void ToggleSound()
-        {
-            Save.soundOn = !Save.soundOn;
-            AudioListener.volume = Save.soundOn ? 1f : 0f;
-            Changed();
-        }
 
         public static string Name(Creature c) { return MythicaDB.VariantName(c.Species, c.Magic); }
 
@@ -352,16 +451,16 @@ namespace Mythica
 
         public void Buy(Species s)
         {
-            if (!TierUnlocked(s.Tier)) { Toast("Reach level " + MythicaDB.TierUnlockLevel[s.Tier - 1] + " to unlock " + s.Name + "."); return; }
-            if (Save.coins < s.Cost) { Toast("Not enough coins."); return; }
+            if (!TierUnlocked(s.Tier)) { Refuse("Reach level " + MythicaDB.TierUnlockLevel[s.Tier - 1] + " to unlock " + s.Name + "."); return; }
+            if (Save.coins < s.Cost) { Refuse("Not enough coins."); return; }
             if (!BeginMode(Mode.PlaceBought)) return;
             PlacingSpecies = s;
         }
 
         public void BuyDecoration(DecorationDef d)
         {
-            if (Save.level < d.Level) { Toast("Reach level " + d.Level + " to unlock " + d.Name + "."); return; }
-            if (Save.coins < d.Cost) { Toast("Not enough coins."); return; }
+            if (Save.level < d.Level) { Refuse("Reach level " + d.Level + " to unlock " + d.Name + "."); return; }
+            if (Save.coins < d.Cost) { Refuse("Not enough coins."); return; }
             if (!BeginMode(Mode.PlaceDecoration)) return;
             PlacingDecoration = d;
         }
@@ -375,7 +474,7 @@ namespace Mythica
         public void PlaceEgg(int eggIndex)
         {
             if (eggIndex < 0 || eggIndex >= Save.eggs.Count) return;
-            if (!EggReady(Save.eggs[eggIndex])) { Toast("That egg isn't ready to hatch yet."); return; }
+            if (!EggReady(Save.eggs[eggIndex])) { Refuse("That egg isn't ready to hatch yet."); return; }
             if (!BeginMode(Mode.PlaceEgg)) return;
             PlacingEgg = eggIndex;
         }
@@ -392,9 +491,12 @@ namespace Mythica
         {
             int lvl = Save.nurseryLevel;
             if (lvl >= Progression.MaxNurseryLevel) return;
-            if (Save.level < Progression.UpgradeLevelNeeded(lvl)) { Toast("Reach level " + Progression.UpgradeLevelNeeded(lvl) + " to upgrade the Nursery."); return; }
+            if (Save.level < Progression.UpgradeLevelNeeded(lvl)) { Refuse("Reach level " + Progression.UpgradeLevelNeeded(lvl) + " to upgrade the Nursery."); return; }
             if (!Spend(Currency.Coins, Progression.NurseryUpgradeCost(lvl))) return;
             Save.nurseryLevel++;
+            Save.stats.upgrades++;
+            Sfx.Play(SfxKind.Buy);
+            Fx.Burst(Island.Nursery.transform.position + Vector3.up * 1.5f, UIKit.Orange, 24, 4f);
             Gain(Vector3.zero, Currency.Xp, 20 * lvl);
             Toast("The Nursery now holds " + NestCapacity + " eggs.");
             Changed();
@@ -412,9 +514,9 @@ namespace Mythica
 
         public void StartBreeding(Creature a, Creature b)
         {
-            if (Save.breeding.active) { Toast("The Breeding Grove is busy."); return; }
-            if (a == null || b == null || a == b) { Toast("Pick two different creatures."); return; }
-            if (!CanBreed(a) || !CanBreed(b)) { Toast("Both parents need to be level " + Progression.BreedMinLevel + ". Feed them!"); return; }
+            if (Save.breeding.active) { Refuse("The Breeding Grove is busy."); return; }
+            if (a == null || b == null || a == b) { Refuse("Pick two different creatures."); return; }
+            if (!CanBreed(a) || !CanBreed(b)) { Refuse("Both parents need to be level " + Progression.BreedMinLevel + ". Feed them!"); return; }
             var outcomes = MythicaDB.BreedOutcomes(a.Species, a.Magic, b.Species, b.Magic);
             float roll = Random.value;
             var pick = outcomes[outcomes.Count - 1];
@@ -429,10 +531,14 @@ namespace Mythica
                 species = pick.Species.Id,
                 magic = pick.Magic,
                 doneAt = SaveSystem.Now + BreedSeconds(a, b),
+                startedAt = SaveSystem.Now,
                 parents = Name(a) + " + " + Name(b),
             };
             a.Hop();
             b.Hop();
+            Save.stats.breeds++;
+            Sfx.Play(SfxKind.Breed);
+            Fx.Burst(Island.Grove.transform.position + Vector3.up * 1.2f, new Color(1f, 0.55f, 0.75f), 20, 3f);
             Gain(Vector3.zero, Currency.Xp, 10);
             Toast("Breeding started: " + Save.breeding.parents);
             Changed();
@@ -452,9 +558,12 @@ namespace Mythica
         {
             int lvl = Save.groveLevel;
             if (lvl >= Progression.MaxGroveLevel) return;
-            if (Save.level < Progression.UpgradeLevelNeeded(lvl)) { Toast("Reach level " + Progression.UpgradeLevelNeeded(lvl) + " to upgrade the Grove."); return; }
+            if (Save.level < Progression.UpgradeLevelNeeded(lvl)) { Refuse("Reach level " + Progression.UpgradeLevelNeeded(lvl) + " to upgrade the Grove."); return; }
             if (!Spend(Currency.Coins, Progression.GroveUpgradeCost(lvl))) return;
             Save.groveLevel++;
+            Save.stats.upgrades++;
+            Sfx.Play(SfxKind.Buy);
+            Fx.Burst(Island.Grove.transform.position + Vector3.up * 1.2f, new Color(0.95f, 0.45f, 0.65f), 24, 4f);
             Gain(Vector3.zero, Currency.Xp, 25 * lvl);
             Toast("The Breeding Grove is faster now.");
             Changed();
@@ -466,9 +575,10 @@ namespace Mythica
 
         public void StartBake(int recipe)
         {
-            if (Save.bake.active) { Toast("The Bakery is busy."); return; }
+            if (Save.bake.active) { Refuse("The Bakery is busy."); return; }
             var r = MythicaDB.Recipes[recipe];
             if (!Spend(Currency.Coins, r.Cost)) return;
+            Sfx.Play(SfxKind.Buy);
             Save.bake = new BakeJob { active = true, recipe = recipe, doneAt = SaveSystem.Now + r.Seconds };
             Toast("Baking " + r.Name + "...");
             Changed();
@@ -479,6 +589,8 @@ namespace Mythica
             if (!BakeReady) return;
             var r = MythicaDB.Recipes[Save.bake.recipe];
             Save.bake.active = false;
+            Save.stats.bakes++;
+            Fx.Burst(Island.Bakery.transform.position + Vector3.up * 1.6f, new Color(0.95f, 0.3f, 0.4f), 18, 3f);
             Gain(Island.Bakery.transform.position + Vector3.up * 2.4f, Currency.Food, r.Food);
             Gain(Vector3.zero, Currency.Xp, Mathf.Max(2, r.Food / 20));
             Changed();
@@ -523,7 +635,7 @@ namespace Mythica
         bool BeginMode(Mode mode)
         {
             bool moving = mode == Mode.MoveCreature || mode == Mode.MoveDecoration;
-            if (!moving && IslandFull) { Toast("The island is full. Sell something to make room."); return false; }
+            if (!moving && IslandFull) { Refuse("The island is full. Sell something to make room."); return false; }
             CancelMode();
             Select(null);
             CurrentMode = mode;
@@ -586,6 +698,7 @@ namespace Mythica
                     var s = PlacingSpecies;
                     if (!Spend(Currency.Coins, s.Cost)) { CancelMode(); return; }
                     var c = AddCreature(s.Id, s.Native, slot);
+                    Save.stats.buys++;
                     CancelMode();
                     Gain(Vector3.zero, Currency.Xp, s.Cost / 10);
                     Select(c);
@@ -596,6 +709,7 @@ namespace Mythica
                     var egg = Save.eggs[PlacingEgg];
                     Save.eggs.RemoveAt(PlacingEgg);
                     var c = AddCreature(egg.species, egg.magic, slot);
+                    Save.stats.hatches++;
                     CancelMode();
                     Gain(Vector3.zero, Currency.Xp, 15 * c.Species.Tier);
                     Select(c);
@@ -607,7 +721,11 @@ namespace Mythica
                     if (!Spend(Currency.Coins, def.Cost)) { CancelMode(); return; }
                     var data = new PlacedDecoration { id = def.Id, slot = slot };
                     Save.decorations.Add(data);
-                    SpawnDecoration(data);
+                    var decor = SpawnDecoration(data);
+                    Save.stats.decorations++;
+                    Sfx.Play(SfxKind.Place);
+                    Fx.Ring(decor.transform.position, def.Color);
+                    Fx.Burst(decor.transform.position + Vector3.up * 0.5f, def.Color, 12, 2.5f, 0.16f);
                     CancelMode();
                     Gain(Vector3.zero, Currency.Xp, Mathf.Max(3, def.Cost / 10));
                     Toast(def.Name + " placed.");
@@ -619,6 +737,8 @@ namespace Mythica
                     c.Data.slot = slot;
                     PositionAt(c.transform, slot);
                     c.Hop();
+                    Sfx.Play(SfxKind.Place);
+                    Fx.Ring(c.transform.position, MythicaDB.MagicColor(c.Magic));
                     CancelMode();
                     Select(c);
                     break;
@@ -628,6 +748,8 @@ namespace Mythica
                     var d = MovingDecor;
                     d.Data.slot = slot;
                     PositionAt(d.transform, slot);
+                    Sfx.Play(SfxKind.Place);
+                    Fx.Ring(d.transform.position, d.Def.Color);
                     CancelMode();
                     break;
                 }
@@ -641,6 +763,10 @@ namespace Mythica
             Save.creatures.Add(data);
             var c = SpawnCreature(data);
             c.Hop();
+            Sfx.Play(SfxKind.Hatch);
+            Color mc = MythicaDB.MagicColor(magic);
+            Fx.Ring(c.transform.position, mc, 3f);
+            Fx.Burst(c.transform.position + Vector3.up * 0.8f, mc, 26, 4.5f);
             string key = MythicaDB.VariantKey(species, magic);
             if (!Save.discovered.Contains(key))
             {
@@ -666,6 +792,7 @@ namespace Mythica
                     int slot = Island.SlotFromCollider(h.collider);
                     if (slot >= 0) { PlaceAt(slot); return; }
                 }
+                Sfx.Play(SfxKind.Error, 0.6f);
                 return;
             }
 
@@ -677,6 +804,7 @@ namespace Mythica
             {
                 int coins = Collect(creature);
                 creature.Hop();
+                if (coins <= 0) Sfx.PlayVaried(SfxKind.Pop, 0.7f);
                 Select(creature);
                 if (coins > 0) SaveNow();
                 return;
@@ -705,9 +833,11 @@ namespace Mythica
             Decorations.Clear();
             Select(null);
             Save = NewGame();
+            Save.introSeen = true;
+            goalsSeenDone.Clear();
             foreach (var data in Save.creatures) SpawnCreature(data);
             foreach (var d in Save.decorations) SpawnDecoration(d);
-            AudioListener.volume = 1f;
+            ApplyAudioSettings();
             Rig.ResetView();
             Changed();
         }
