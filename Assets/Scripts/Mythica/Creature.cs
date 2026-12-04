@@ -6,6 +6,8 @@ namespace Mythica
     // A creature living on the island: sings its loop, bounces and opens its mouth on its notes, and earns coins.
     public class Creature : MonoBehaviour
     {
+        public static bool MusicOn = true;
+
         public OwnedCreature Data;
         public Species Species { get; private set; }
         public Magic Magic { get { return Data.magic; } }
@@ -23,6 +25,7 @@ namespace Mythica
         float syncCheckAt;
         float phaseOffset;
         bool soloMuted;
+        bool noteReady;
 
         public static Creature Spawn(OwnedCreature data, Transform parent)
         {
@@ -87,7 +90,17 @@ namespace Mythica
             UpdateMute();
         }
 
-        void UpdateMute() { if (source != null) source.mute = IsSilent; }
+        void UpdateMute() { if (source != null) source.mute = IsSilent || !MusicOn; }
+
+        public void RefreshMute() { UpdateMute(); }
+
+        // True once in a while on a strong note, so the HUD can float a music note above the singer.
+        public bool TakeNote()
+        {
+            if (!noteReady) return false;
+            noteReady = false;
+            return true;
+        }
 
         public void SetSelected(bool selected) { ring.gameObject.SetActive(selected); }
 
@@ -111,7 +124,11 @@ namespace Mythica
                 if (step >= 0 && step != lastStep)
                 {
                     lastStep = step;
-                    if (!IsSilent && source.isPlaying && onsets[step] > 0f) pulse = onsets[step];
+                    if (!IsSilent && MusicOn && source.isPlaying && onsets[step] > 0f)
+                    {
+                        pulse = onsets[step];
+                        if (step % 8 == 0 && Random.value < 0.22f) noteReady = true;
+                    }
                 }
             }
             pulse = Mathf.MoveTowards(pulse, 0f, Time.deltaTime * 6f);

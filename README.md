@@ -59,14 +59,26 @@ Browsers block audio until the player clicks, which is why the game opens with a
 | `Mythica/Island.cs` | The island, the six magic crystals, and the 21 placement spots. |
 | `Mythica/GameManager.cs` | Game rules: shop, nest, placing, breeding, collecting, saving. Boots itself in any scene. |
 | `Mythica/GameUI.cs` | The on-screen UI (Unity IMGUI). |
-| `Mythica/SaveSystem.cs` | Save data and browser storage. |
+| `Mythica/SaveSystem.cs` | Save data, browser storage, backups and save repair. |
+| `Mythica/Goals.cs` | The goals list and the daily gift ladder. |
+| `Mythica/Sfx.cs` | Generated sound effects. |
+| `Mythica/Fx.cs` | Sparkle bursts and landing rings. |
 | `Editor/MythicaBuildMenu.cs` | The Mythica menu: create the scene and build for WebGL. |
+
+## Polish pass (v0.4)
+
+- **Goals**: a list of 25 goals walks new players through collecting, feeding, baking, buying, breeding and hatching, then sets longer aims (discoveries, levels, upgrades). Three are open at a time, shown in a tracker under the level. Claim each for coins, food or crystals. Defined in `Mythica/Goals.cs`.
+- **Daily gift**: a gift button that climbs a 7-day ladder when you come back on consecutive days.
+- **Welcome**: a short storybook welcome for first-time players, and a "while you were away" summary for returning ones.
+- **Sound effects**: taps, coins, food, crystals, feeding, growing, hatching, placing, breeding, level-up fanfare and a soft "nope", all generated in code (`Mythica/Sfx.cs`). Music and effects have separate switches in Settings.
+- **Juice**: magic sparks and landing rings when creatures hatch, grow or move (`Mythica/Fx.cs`), confetti on level up and gifts, floating music notes from singers, a camera swoop when the song starts, coin bubbles that pop in, and a pending-coins badge on Collect.
+- **Save reliability**: the game keeps a backup of the last save that loaded cleanly and falls back to it if the main save is unreadable. Every load is checked and repaired (unknown creatures, clashing or missing spots, clocks that moved backwards, out-of-range levels). It also saves whenever the browser tab loses focus.
+- **Fixes**: the breeding progress bar now matches the real breeding time, toasts stack at most three deep and don't repeat, and the how-to-play list is tidied up.
 
 ## Good next steps
 
 - Real creature art: replace `CreatureBuilder.Build` with prefabs per species (and tinted materials per magic type).
+- More islands, one per magic type, each with its own song (key, tempo and chords).
 - Recorded or composed loops per creature, replacing the generated tones.
-- A real UI (uGUI or UI Toolkit) styled to match the arcade site.
 - The ideas in the creature list doc: limited breeding per adult, releasing creatures to the wild, and unlocking species by encountering them.
-- More islands, one per magic type, each with its own song.
 - Decide whether Enfield is Sky (Top 20 list) or Earth (breeding table). The game currently uses Sky.

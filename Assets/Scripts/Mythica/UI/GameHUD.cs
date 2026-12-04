@@ -27,6 +27,17 @@ namespace Mythica
 
         // Bottom buttons
         RectTransform leftButtons, rightButtons;
+        RectTransform giftBadge, collectBadge;
+        Text collectBadgeText;
+        Button giftButton;
+        float badgeAt;
+
+        // Goals tracker under the level
+        RectTransform goalPill;
+        Image goalPillFill, goalPillBar;
+        Text goalPillTitle, goalPillProgress;
+        RectTransform goalBadge;
+        Text goalBadgeText;
 
         // Selection cards
         RectTransform card, decorCard;
@@ -93,6 +104,7 @@ namespace Mythica
             BuildCanvas();
             BuildTopBar();
             BuildBottomButtons();
+            BuildGoalPill();
             BuildCards();
             BuildBanner();
             BuildStructureTags();
@@ -104,6 +116,7 @@ namespace Mythica
             gm.StructureTapped += OnStructureTapped;
             gm.SelectionChanged += OnSelectionChanged;
             gm.StateChanged += OnStateChanged;
+            gm.GoalCompleted += OnGoalCompleted;
 
             shownCoins = gm.Save.coins;
             shownFood = gm.Save.food;
@@ -162,6 +175,7 @@ namespace Mythica
         {
             ApplyScaler();
             UIKit.Place(levelBox, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -14), new Vector2(290, 72));
+            UIKit.Place(goalPill, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, portrait ? -166 : -98), new Vector2(portrait ? 420 : 380, 64));
             if (portrait)
             {
                 float w = (CanvasSize.x - 32f) / 3f;
@@ -229,13 +243,221 @@ namespace Mythica
 
         void BuildBottomButtons()
         {
-            leftButtons = UIKit.Place(UIKit.Rect("Left Buttons", hudLayer), Vector2.zero, Vector2.zero, new Vector2(14, 12), new Vector2(240, 120));
+            leftButtons = UIKit.Place(UIKit.Rect("Left Buttons", hudLayer), Vector2.zero, Vector2.zero, new Vector2(14, 12), new Vector2(340, 120));
             RoundButton(leftButtons, UIKit.Gear, UIKit.Blue, "Settings", new Vector2(50, 66), 84, OpenSettings);
             RoundButton(leftButtons, UIKit.Book, UIKit.Purple, "Bestiary", new Vector2(150, 66), 84, OpenBestiary);
+            giftButton = RoundButton(leftButtons, UIKit.Gift, new Color(0.95f, 0.45f, 0.6f), "Gift", new Vector2(250, 66), 84, OpenGift);
+            Text giftBadgeText;
+            giftBadge = Badge(giftButton.transform, out giftBadgeText);
+            giftBadgeText.text = "!";
 
             rightButtons = UIKit.Place(UIKit.Rect("Right Buttons", hudLayer), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-14, 12), new Vector2(260, 150));
-            RoundButton(rightButtons, UIKit.Coin, UIKit.Gold, "Collect", new Vector2(60, 58), 84, () => gm.CollectAll());
+            var collect = RoundButton(rightButtons, UIKit.Coin, UIKit.Gold, "Collect", new Vector2(60, 58), 84, () => gm.CollectAll());
+            collectBadge = Badge(collect.transform, out collectBadgeText);
+            collectBadge.sizeDelta = new Vector2(70, 34);
             RoundButton(rightButtons, UIKit.Bag, UIKit.Green, "Market", new Vector2(186, 76), 128, () => OpenMarket(marketTab));
+        }
+
+        // A little red counter bubble on the corner of a button.
+        RectTransform Badge(Transform parent, out Text text)
+        {
+            var bg = UIKit.Img(parent, UIKit.Rounded, UIKit.Red, "Badge");
+            bg.raycastTarget = false;
+            var rt = bg.rectTransform;
+            UIKit.Place(rt, new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-10, -8), new Vector2(34, 34));
+            var o = bg.gameObject.AddComponent<Outline>();
+            o.effectColor = Color.white;
+            o.effectDistance = new Vector2(2, -2);
+            text = UIKit.Label(rt, "", 18, Color.white, TextAnchor.MiddleCenter, true);
+            UIKit.Stretch(text.rectTransform);
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            rt.gameObject.SetActive(false);
+            return rt;
+        }
+
+        // ------------------------------------------------------------ goals tracker
+
+        void BuildGoalPill()
+        {
+            var b = UIKit.Button(hudLayer, "", new Color(0.2f, 0.13f, 0.07f, 0.85f), OpenGoals);
+            goalPill = (RectTransform)b.transform;
+            goalPill.name = "Goal Pill";
+            var face = b.transform.Find("Face");
+            goalPillFill = face.GetComponent<Image>();
+            var ic = UIKit.Img(face, UIKit.Flag, Color.white, "Icon");
+            ic.raycastTarget = false;
+            UIKit.Place(ic.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(6, 0), new Vector2(50, 50));
+            goalPillTitle = L(face, "", 18, Color.white, new Vector2(0, 1), new Vector2(62, -4), new Vector2(300, 26), TextAnchor.MiddleLeft, true);
+            goalPillTitle.rectTransform.anchorMax = new Vector2(1, 1);
+            goalPillTitle.rectTransform.sizeDelta = new Vector2(-70, 26);
+            goalPillTitle.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var barBg = UIKit.Img(face, UIKit.Rounded, new Color(0, 0, 0, 0.35f), "Bar");
+            barBg.raycastTarget = false;
+            var bgr = barBg.rectTransform;
+            bgr.anchorMin = new Vector2(0, 0);
+            bgr.anchorMax = new Vector2(1, 0);
+            bgr.pivot = new Vector2(0, 0);
+            bgr.offsetMin = new Vector2(62, 7);
+            bgr.offsetMax = new Vector2(-12, 29);
+            goalPillBar = UIKit.Img(barBg.transform, UIKit.Rounded, UIKit.Green, "Fill");
+            goalPillBar.raycastTarget = false;
+            var fr = goalPillBar.rectTransform;
+            fr.anchorMin = Vector2.zero;
+            fr.anchorMax = new Vector2(0.3f, 1f);
+            fr.offsetMin = new Vector2(2, 2);
+            fr.offsetMax = new Vector2(-2, -2);
+            goalPillProgress = UIKit.Label(barBg.transform, "", 15, Color.white, TextAnchor.MiddleCenter, true);
+            UIKit.Stretch(goalPillProgress.rectTransform);
+            goalBadge = Badge(goalPill, out goalBadgeText);
+        }
+
+        void RefreshGoalPill()
+        {
+            var open = Goals.Open(gm.Save);
+            goalPill.gameObject.SetActive(gm.Started && open.Count > 0);
+            if (open.Count == 0) return;
+            int ready = 0;
+            GoalDef first = null;
+            foreach (var g in open)
+            {
+                if (Goals.Done(gm.Save, g)) { ready++; if (first == null) first = g; }
+            }
+            var show = first ?? open[0];
+            bool done = first != null;
+            if (!done && pillWasDone) ResetGoalPillScale();
+            pillWasDone = done;
+            goalPillFill.color = done ? UIKit.Green : new Color(0.2f, 0.13f, 0.07f, 0.85f);
+            goalPillTitle.text = done ? "Goal done! Tap to claim" : show.Title;
+            int prog = Mathf.Min(show.Progress(gm.Save), show.Target);
+            goalPillBar.rectTransform.anchorMax = new Vector2(Mathf.Lerp(0.08f, 1f, prog / (float)show.Target), 1f);
+            goalPillBar.color = done ? UIKit.Gold : UIKit.Green;
+            goalPillProgress.text = done ? "Reward: " + Goals.RewardText(show) : prog + " / " + show.Target;
+            goalBadge.gameObject.SetActive(ready > 0);
+            goalBadgeText.text = ready.ToString();
+            if (done)
+            {
+                float k = 1f + Mathf.Max(0f, Mathf.Sin(Time.unscaledTime * 5f)) * 0.04f;
+                goalPill.localScale = new Vector3(k, k, 1);
+            }
+        }
+
+        bool pillWasDone;
+
+        void ResetGoalPillScale() { if (goalPill != null) goalPill.localScale = Vector3.one; }
+
+        void OnGoalCompleted(GoalDef g)
+        {
+            ShowToast("Goal complete: " + g.Title + "!");
+            StartCoroutine(Tween.Punch(goalPill, 0.2f, 0.35f));
+        }
+
+        void OpenGoals() { OpenModal("Goals", new Color(0.92f, 0.3f, 0.28f), new Vector2(900, 600), BuildGoals); }
+
+        void BuildGoals(RectTransform content)
+        {
+            int claimed = gm.Save.goalsClaimed.Count;
+            L(content, claimed + " of " + Goals.All.Count + " goals complete. Finish a goal and claim it to get the next one.", 19, UIKit.Wood,
+                new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(Mathf.Max(400f, content.rect.width - 20f), 30));
+            var open = Goals.Open(gm.Save);
+            if (open.Count == 0)
+            {
+                Icon(content, UIKit.Star, new Vector2(0.5f, 1), new Vector2(0, -70), 130);
+                L(content, "Every goal is done. You're a true keeper of the sanctuary!", 24, UIKit.Ink, new Vector2(0.5f, 1), new Vector2(0, -220), new Vector2(700, 40));
+                return;
+            }
+            float w = Mathf.Max(400f, (content.rect.width > 0 ? content.rect.width : 800f) - 30f);
+            var grid = ScrollGrid(content, 50, new Vector2(w, 140));
+            foreach (var goal in open)
+            {
+                var g = goal;
+                bool done = Goals.Done(gm.Save, g);
+                var cell = Cell(grid, done ? new Color(0.88f, 1f, 0.8f) : UIKit.Cream);
+                var flag = Icon(cell, done ? UIKit.Star : UIKit.Flag, new Vector2(0, 0.5f), new Vector2(18, 0), 84);
+                if (done) StartCoroutine(Wiggle(flag.transform));
+                L(cell, g.Title, 25, UIKit.Ink, new Vector2(0, 1), new Vector2(116, -14), new Vector2(w - 360, 32), TextAnchor.MiddleLeft);
+                L(cell, g.Hint, 16, UIKit.Wood, new Vector2(0, 1), new Vector2(116, -48), new Vector2(w - 360, 40), TextAnchor.UpperLeft);
+                int prog = Mathf.Min(g.Progress(gm.Save), g.Target);
+                var fill = Bar(cell, new Vector2(0, 0), new Vector2(116, 14), new Vector2(Mathf.Min(320f, w - 380), 30), done ? UIKit.Gold : UIKit.Green);
+                SetBar(fill, prog / (float)g.Target);
+                L(cell, prog + " / " + g.Target, 17, Color.white, new Vector2(0, 0), new Vector2(116, 14), new Vector2(Mathf.Min(320f, w - 380), 30), TextAnchor.MiddleCenter, true);
+                Sprite icon = g.Reward == Currency.Coins ? UIKit.Coin : g.Reward == Currency.Food ? UIKit.Food : UIKit.Crystal;
+                if (done)
+                {
+                    B(cell, "Claim " + UIKit.Num(g.Amount), UIKit.Green, () => gm.ClaimGoal(g), new Vector2(1, 0.5f), new Vector2(-16, 0), new Vector2(220, 72), 22, icon);
+                }
+                else
+                {
+                    L(cell, "Reward", 16, UIKit.Wood, new Vector2(1, 0.5f), new Vector2(-16, 24), new Vector2(200, 24));
+                    Icon(cell, icon, new Vector2(1, 0.5f), new Vector2(-150, -14), 44);
+                    L(cell, UIKit.Num(g.Amount), 24, UIKit.Ink, new Vector2(1, 0.5f), new Vector2(-30, -14), new Vector2(110, 40), TextAnchor.MiddleLeft);
+                }
+            }
+        }
+
+        IEnumerator Wiggle(Transform t)
+        {
+            while (t != null)
+            {
+                t.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.unscaledTime * 6f) * 8f);
+                yield return null;
+            }
+        }
+
+        // ------------------------------------------------------------ daily gift
+
+        void OpenGift()
+        {
+            OpenModal("Daily Gift", new Color(0.95f, 0.45f, 0.6f), new Vector2(900, 520), BuildGift);
+        }
+
+        void BuildGift(RectTransform content)
+        {
+            bool ready = gm.GiftReady;
+            int next = DailyGift.NextDay(gm.Save);
+            L(content, ready ? "Here's a gift for visiting today! Come back tomorrow for a bigger one."
+                             : "You've opened today's gift. The next one is ready in " + UIKit.Time(DailyGift.SecondsUntilTomorrow) + ".",
+                19, UIKit.Wood, new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(Mathf.Max(400f, content.rect.width - 20f), 30));
+            float avail = content.rect.width > 0 ? content.rect.width : 800f;
+            float cw = Mathf.Min(110f, (avail - 6 * 8f) / DailyGift.Days);
+            for (int d = 0; d < DailyGift.Days; d++)
+            {
+                var r = DailyGift.For(d, gm.Save.level);
+                bool past = d < next || (!ready && d == next);
+                bool today = ready && d == next;
+                var cell = UIKit.Panel(content, today ? new Color(1f, 0.86f, 0.9f) : past ? new Color(0.85f, 0.95f, 0.8f) : UIKit.Cream).rectTransform;
+                UIKit.Place(cell, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2((d - 3) * (cw + 8f), -54), new Vector2(cw, 170));
+                L(cell, "Day " + (d + 1), 18, UIKit.Ink, new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(cw, 26));
+                Sprite icon = r.What == Currency.Coins ? UIKit.Coin : r.What == Currency.Food ? UIKit.Food : UIKit.Crystal;
+                var ic = Icon(cell, past ? UIKit.Star : icon, new Vector2(0.5f, 1), new Vector2(0, -38), Mathf.Min(70f, cw - 16f));
+                if (today) StartCoroutine(Wiggle(ic.transform));
+                L(cell, past ? "Got it!" : UIKit.Num(r.Amount), 18, past ? UIKit.Green : UIKit.Wood, new Vector2(0.5f, 0), new Vector2(0, 12), new Vector2(cw, 26));
+            }
+            if (ready)
+            {
+                var b = B(content, "Open gift", UIKit.Green, () =>
+                {
+                    var r = gm.ClaimGift();
+                    gm.Toast("Daily gift: +" + UIKit.Num(r.Amount) + (r.What == Currency.Coins ? " coins" : r.What == Currency.Food ? " food" : r.Amount == 1 ? " crystal" : " crystals") + "!");
+                    CloseModal();
+                    StartCoroutine(Confetti(30));
+                }, new Vector2(0.5f, 0), new Vector2(0, 14), new Vector2(280, 76), 26, UIKit.Gift);
+                StartCoroutine(PulseWhileOpen(b.transform));
+            }
+            else
+            {
+                L(content, "Streak: " + gm.Save.giftStreak + (gm.Save.giftStreak == 1 ? " day" : " days"), 24, UIKit.Ink,
+                    new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(400, 40));
+            }
+        }
+
+        IEnumerator PulseWhileOpen(Transform t)
+        {
+            while (t != null)
+            {
+                float k = 1f + Mathf.Sin(Time.unscaledTime * 4f) * 0.04f;
+                t.localScale = new Vector3(k, k, 1);
+                yield return null;
+            }
         }
 
         Button RoundButton(Transform parent, Sprite icon, Color color, string caption, Vector2 center, float size, Action onClick)
@@ -455,7 +677,11 @@ namespace Mythica
                     if (used >= bubbles.Count) bubbles.Add(MakeBubble());
                     var b = bubbles[used++];
                     b.Target = c;
-                    b.gameObject.SetActive(true);
+                    if (!b.gameObject.activeSelf)
+                    {
+                        b.gameObject.SetActive(true);
+                        StartCoroutine(Tween.PopIn(b.transform, 0.25f));
+                    }
                     ((RectTransform)b.transform).anchoredPosition = p + new Vector2(0, bob);
                 }
             }
@@ -548,7 +774,20 @@ namespace Mythica
             RefreshCard();
 
             UpdateWorldUI();
+            UpdateNotes();
             foreach (var r in refreshers) r();
+            RefreshGoalPill();
+            if (Time.unscaledTime > badgeAt)
+            {
+                badgeAt = Time.unscaledTime + 0.3f;
+                giftBadge.gameObject.SetActive(gm.Started && gm.GiftReady);
+                int pending = gm.PendingCoins();
+                collectBadge.gameObject.SetActive(gm.Started && pending > 0);
+                collectBadgeText.text = "+" + UIKit.Num(pending);
+            }
+            if (gm.Started && gm.GiftReady)
+                giftButton.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.unscaledTime * 8f) * 6f * Mathf.Max(0f, Mathf.Sin(Time.unscaledTime * 1.3f)));
+            else giftButton.transform.localRotation = Quaternion.identity;
 
             if (pendingLevelUp > 0 && modal == null && !placing)
             {
@@ -651,12 +890,21 @@ namespace Mythica
             Destroy(t.gameObject);
         }
 
+        string lastToast;
+        float lastToastAt;
+
         void ShowToast(string text)
         {
+            // The same message twice in a row (like tapping a locked item) only shows once.
+            if (text == lastToast && Time.unscaledTime - lastToastAt < 1.5f) return;
+            lastToast = text;
+            lastToastAt = Time.unscaledTime;
+            // Keep at most three on screen.
+            while (toastLayer.childCount >= 3) DestroyImmediate(toastLayer.GetChild(0).gameObject);
             var pill = UIKit.Img(toastLayer, UIKit.Rounded, new Color(0.12f, 0.07f, 0.04f, 0.88f), "Toast");
             pill.raycastTarget = false;
             var rt = pill.rectTransform;
-            float y = portrait ? -176 : -96;
+            float y = portrait ? -246 : -176;
             // Push older toasts down.
             foreach (Transform other in toastLayer)
                 if (other != rt) ((RectTransform)other).anchoredPosition += new Vector2(0, -58);
@@ -702,10 +950,11 @@ namespace Mythica
                 var n = UIKit.Label(star.transform, level.ToString(), 46, Color.white, TextAnchor.MiddleCenter, true);
                 UIKit.Stretch(n.rectTransform);
                 StartCoroutine(Tween.Punch(star.transform, 0.3f, 0.5f));
+                StartCoroutine(Confetti(60));
                 L(content, "You reached level " + level + "!", 26, UIKit.Ink, new Vector2(0.5f, 1), new Vector2(0, -136), new Vector2(480, 34));
                 L(content, "+" + GameManager.LevelCrystals(level) + " crystal" + (GameManager.LevelCrystals(level) > 1 ? "s" : "") + "    +" + GameManager.LevelCoins(level) + " coins",
                     22, UIKit.Wood, new Vector2(0.5f, 1), new Vector2(0, -172), new Vector2(480, 30));
-                L(content, unlocks.Count > 0 ? "New in the Market: " + string.Join(", ", unlocks.ToArray()) : "Keep feeding and breeding to unlock more.",
+                L(content, unlocks.Count > 0 ? "Now unlocked: " + string.Join(", ", unlocks.ToArray()) : "Keep feeding and breeding to unlock more.",
                     19, UIKit.Wood, new Vector2(0.5f, 1), new Vector2(0, -206), new Vector2(480, 60));
                 B(content, "Great!", UIKit.Green, CloseModal, new Vector2(0.5f, 0), new Vector2(0, 6), new Vector2(220, 72), 26);
             });
@@ -715,7 +964,8 @@ namespace Mythica
 
         void OpenModal(string title, Color color, Vector2 maxSize, Action<RectTransform> builder)
         {
-            CloseModal();
+            DestroyModal();
+            Sfx.Play(SfxKind.Open, 0.8f);
             gm.ClearSelection();
             modalScroll = 1f;
             var layer = UIKit.Stretch(UIKit.Rect("Modal", modalLayer));
@@ -777,6 +1027,12 @@ namespace Mythica
         }
 
         void CloseModal()
+        {
+            if (modal != null) Sfx.Play(SfxKind.Close, 0.7f);
+            DestroyModal();
+        }
+
+        void DestroyModal()
         {
             if (modal != null) Destroy(modal.gameObject);
             modal = null;
@@ -1015,7 +1271,7 @@ namespace Mythica
                 var fill = Bar(content, new Vector2(0.5f, 1), new Vector2(0, -226), new Vector2(460, 40), new Color(0.95f, 0.45f, 0.65f));
                 var timer = L(content, "", 22, Color.white, new Vector2(0.5f, 1), new Vector2(0, -226), new Vector2(460, 40), TextAnchor.MiddleCenter, true);
                 var speed = B(content, "", UIKit.Purple, gm.SpeedUpBreeding, new Vector2(0.5f, 1), new Vector2(0, -290), new Vector2(240, 64), 22, UIKit.Crystal);
-                int total = Mathf.Max(1, Progression.BreedSecondsPerTier * s.Tier);
+                long total = Math.Max(1, job.startedAt > 0 ? job.doneAt - job.startedAt : Progression.BreedSecondsPerTier * s.Tier);
                 refreshers.Add(() =>
                 {
                     long left = job.doneAt - SaveSystem.Now;
@@ -1222,20 +1478,25 @@ namespace Mythica
 
         // ------------------------------------------------------------ Settings
 
-        void OpenSettings() { OpenModal("Settings", UIKit.Blue, new Vector2(640, 560), BuildSettings); }
+        void OpenSettings() { OpenModal("Settings", UIKit.Blue, new Vector2(660, 620), BuildSettings); }
 
         void BuildSettings(RectTransform content)
         {
-            B(content, gm.Save.soundOn ? "Sound: On" : "Sound: Off", gm.Save.soundOn ? UIKit.Green : UIKit.Grey, gm.ToggleSound,
-                new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(300, 64), 24, gm.Save.soundOn ? UIKit.Speaker : UIKit.Muted);
+            B(content, gm.Save.musicOn ? "Music: On" : "Music: Off", gm.Save.musicOn ? UIKit.Green : UIKit.Grey, () => { gm.ToggleMusic(); },
+                new Vector2(0.5f, 1), new Vector2(-140, -10), new Vector2(260, 64), 22, gm.Save.musicOn ? UIKit.Music : UIKit.Muted);
+            B(content, gm.Save.sfxOn ? "Effects: On" : "Effects: Off", gm.Save.sfxOn ? UIKit.Green : UIKit.Grey, () => { gm.ToggleSfx(); },
+                new Vector2(0.5f, 1), new Vector2(140, -10), new Vector2(260, 64), 22, gm.Save.sfxOn ? UIKit.Speaker : UIKit.Muted);
             L(content,
                 "How to play\n" +
-                "<size=17>- Tap creatures or their coin bubbles to collect coins.\n" +
+                "<size=17>· Tap creatures or their coin bubbles to collect coins.\n" +
                 "· Feed creatures with food from the Bakery to level them up.\n" +
                 "· At level " + Progression.BreedMinLevel + ", breed two creatures in the Breeding Grove. Different magic types make new variants.\n" +
                 "· Hatch eggs in the Nursery, and buy creatures and decorations in the Market.\n" +
-                "· Drag to look around, pinch or scroll to zoom.</size>",
-                22, UIKit.Ink, new Vector2(0.5f, 1), new Vector2(0, -92), new Vector2(Mathf.Min(560f, content.rect.width > 0 ? content.rect.width : 560f), 250), TextAnchor.UpperLeft);
+                "· Follow the Goals (top left) for rewards, and open your Gift every day.\n" +
+                "· Drag to look around, pinch or scroll to zoom.\n" +
+                "· Your island saves by itself in this browser.</size>",
+                22, UIKit.Ink, new Vector2(0.5f, 1), new Vector2(0, -92), new Vector2(Mathf.Min(560f, content.rect.width > 0 ? content.rect.width : 560f), 280), TextAnchor.UpperLeft);
+            L(content, "Singing Mythica " + Version, 15, UIKit.Grey, new Vector2(0, 0), new Vector2(4, 0), new Vector2(240, 24), TextAnchor.MiddleLeft);
             B(content, Time.unscaledTime < resetArmedUntil ? "Tap again to erase" : "Start over", UIKit.Red, () =>
             {
                 if (Time.unscaledTime < resetArmedUntil)
@@ -1253,6 +1514,8 @@ namespace Mythica
             }, new Vector2(0.5f, 0), new Vector2(0, 6), new Vector2(280, 60), 22);
         }
 
+        public const string Version = "v0.4";
+
         // ------------------------------------------------------------ start screen
 
         void BuildStartScreen()
@@ -1268,7 +1531,7 @@ namespace Mythica
             var sub = UIKit.Label(layer, "Grow a chorus of mythical creatures", 30, Color.white, TextAnchor.MiddleCenter, true);
             UIKit.Place(sub.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 70), new Vector2(900, 50));
 
-            var play = UIKit.Button(layer, "Start the song!", UIKit.Green, () =>
+            var play = UIKit.Button(layer, gm.IsNewGame ? "Start the song!" : "Continue the song!", UIKit.Green, () =>
             {
                 gm.BeginSession();
                 StartCoroutine(HideStart());
@@ -1300,8 +1563,151 @@ namespace Mythica
                 yield return null;
             }
             startScreen.SetActive(false);
-            if (gm.Save.creatures.Count <= 2 && gm.Save.level == 1)
-                ShowToast("Tap your creatures to collect coins, and feed them to help them grow!");
+            if (!gm.Save.introSeen) ShowWelcome();
+            else WelcomeBack();
+        }
+
+        // First visit: a short storybook welcome that points at the goals.
+        void ShowWelcome()
+        {
+            OpenModal("Welcome, Keeper!", UIKit.Green, new Vector2(680, 560), content =>
+            {
+                var a = Portrait(content, Portraits.Get(MythicaDB.Get("golem"), Magic.Earth), new Vector2(0.5f, 1), new Vector2(-80, 0), 150);
+                var b = Portrait(content, Portraits.Get(MythicaDB.Get("jackalope"), Magic.Light), new Vector2(0.5f, 1), new Vector2(80, 0), 150);
+                StartCoroutine(Bounce(a.transform, 0f));
+                StartCoroutine(Bounce(b.transform, 0.3f));
+                L(content, "Creatures in Mythica aren't caught. They choose to stand beside you.\n" +
+                    "Golem and Jackalope have come to your island to sing.\n\n" +
+                    "<size=19>Collect their coins, feed them, and grow a chorus of mythical creatures. " +
+                    "Each one sings its own part of the song.</size>",
+                    21, UIKit.Ink, new Vector2(0.5f, 1), new Vector2(0, -156), new Vector2(Mathf.Min(600f, content.rect.width > 0 ? content.rect.width : 600f), 200));
+                B(content, "Let's sing!", UIKit.Green, () =>
+                {
+                    gm.MarkIntroSeen();
+                    CloseModal();
+                    ShowToast("Follow your Goals (top left) to get started!");
+                    StartCoroutine(Tween.Punch(goalPill, 0.25f, 0.5f));
+                }, new Vector2(0.5f, 0), new Vector2(0, 6), new Vector2(260, 74), 26, UIKit.Note);
+            });
+        }
+
+        IEnumerator Bounce(Transform t, float delay)
+        {
+            Vector2 start = ((RectTransform)t).anchoredPosition;
+            while (t != null)
+            {
+                float k = Mathf.Abs(Mathf.Sin((Time.unscaledTime + delay) * 3.2f));
+                ((RectTransform)t).anchoredPosition = start + new Vector2(0, k * 12f);
+                yield return null;
+            }
+        }
+
+        // Returning players get a quick summary of what happened while they were gone.
+        void WelcomeBack()
+        {
+            if (gm.AwaySeconds < 300) return;
+            long now = SaveSystem.Now;
+            var news = new List<string>();
+            int coins = gm.PendingCoins();
+            if (coins > 0) news.Add("your creatures sang up " + UIKit.Num(coins) + " coins");
+            int ready = 0;
+            foreach (var e in gm.Save.eggs) if (now >= e.hatchAt) ready++;
+            if (ready > 0) news.Add(ready == 1 ? "an egg is ready to hatch" : ready + " eggs are ready to hatch");
+            if (gm.BakeReady) news.Add("your baking is done");
+            if (gm.Save.breeding.active && now >= gm.Save.breeding.doneAt) news.Add("breeding has finished");
+            string text = news.Count == 0 ? "Welcome back, Keeper!" : "Welcome back! While you were away, " + JoinNice(news) + ".";
+            ShowToast(text);
+            if (gm.GiftReady) ShowToast("Your daily gift is waiting!");
+        }
+
+        static string JoinNice(List<string> items)
+        {
+            if (items.Count == 1) return items[0];
+            return string.Join(", ", items.GetRange(0, items.Count - 1).ToArray()) + " and " + items[items.Count - 1];
+        }
+
+        // ------------------------------------------------------------ juice: confetti and music notes
+
+        static readonly Color[] ConfettiColors =
+        {
+            new Color(1f, 0.82f, 0.2f), new Color(0.36f, 0.78f, 0.25f), new Color(0.25f, 0.6f, 0.95f),
+            new Color(0.92f, 0.3f, 0.45f), new Color(0.62f, 0.36f, 0.9f), new Color(1f, 0.62f, 0.15f),
+        };
+
+        IEnumerator Confetti(int count)
+        {
+            var size = CanvasSize;
+            var bits = new List<RectTransform>();
+            var vel = new List<Vector2>();
+            var spin = new List<float>();
+            for (int i = 0; i < count; i++)
+            {
+                var img = UIKit.Img(fxLayer, UIKit.Rounded, ConfettiColors[i % ConfettiColors.Length], "Confetti");
+                img.raycastTarget = false;
+                img.type = Image.Type.Simple;
+                var rt = img.rectTransform;
+                UIKit.Place(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(UnityEngine.Random.Range(-0.5f, 0.5f) * size.x, size.y * 0.5f + UnityEngine.Random.Range(10f, 200f)),
+                    new Vector2(UnityEngine.Random.Range(12f, 22f), UnityEngine.Random.Range(7f, 12f)));
+                rt.localRotation = Quaternion.Euler(0, 0, UnityEngine.Random.value * 360f);
+                bits.Add(rt);
+                vel.Add(new Vector2(UnityEngine.Random.Range(-60f, 60f), UnityEngine.Random.Range(-420f, -220f)));
+                spin.Add(UnityEngine.Random.Range(-360f, 360f));
+            }
+            for (float t = 0; t < 3.2f; t += Time.unscaledDeltaTime)
+            {
+                float dt = Time.unscaledDeltaTime;
+                for (int i = 0; i < bits.Count; i++)
+                {
+                    if (bits[i] == null) continue;
+                    var v = vel[i];
+                    v.x += Mathf.Sin(t * 3f + i) * 120f * dt;
+                    bits[i].anchoredPosition += v * dt;
+                    bits[i].Rotate(0, 0, spin[i] * dt);
+                    // Flutter: squash the width as the piece "turns over".
+                    bits[i].localScale = new Vector3(Mathf.Abs(Mathf.Sin(t * 4f + i)), 1f, 1f);
+                }
+                yield return null;
+            }
+            foreach (var b in bits) if (b != null) Destroy(b.gameObject);
+        }
+
+        int liveNotes;
+
+        // Now and then a singer sends a little music note floating up in its magic colour.
+        void UpdateNotes()
+        {
+            if (!gm.Started) return;
+            foreach (var c in gm.Creatures)
+            {
+                if (!c.TakeNote() || liveNotes >= 10 || gm.CurrentMode != GameManager.Mode.Normal) continue;
+                Vector2 p;
+                if (!ToLocal(c.transform.position + Vector3.up * (c.Height * c.transform.localScale.y + 0.2f), worldLayer, out p)) continue;
+                StartCoroutine(FloatNote(p, MythicaDB.MagicColor(c.Magic)));
+            }
+        }
+
+        IEnumerator FloatNote(Vector2 from, Color color)
+        {
+            liveNotes++;
+            var img = UIKit.Img(worldLayer, UIKit.Note, Color.Lerp(color, Color.white, 0.25f), "Note");
+            img.raycastTarget = false;
+            var rt = img.rectTransform;
+            UIKit.Place(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), from, new Vector2(34, 34));
+            rt.SetAsFirstSibling();   // behind coin bubbles and building tags
+            float side = UnityEngine.Random.Range(-1f, 1f);
+            for (float t = 0; t < 1.6f; t += Time.unscaledDeltaTime)
+            {
+                float k = t / 1.6f;
+                rt.anchoredPosition = from + new Vector2(side * 30f * k + Mathf.Sin(t * 5f) * 8f, k * 90f);
+                rt.localScale = Vector3.one * Mathf.Min(1f, t * 6f) * (1f - k * 0.3f);
+                var c = img.color;
+                c.a = 1f - Mathf.Clamp01((k - 0.6f) / 0.4f);
+                img.color = c;
+                yield return null;
+            }
+            Destroy(img.gameObject);
+            liveNotes--;
         }
     }
 }
